@@ -49,7 +49,8 @@
     btnShare: document.getElementById("btnShare"),
     btnCopyText: document.getElementById("btnCopyText"),
     textPreview: document.getElementById("textPreview"),
-    btnNextFile: document.getElementById("btnNextFile")
+    btnNextFile: document.getElementById("btnNextFile"),
+    toast: document.getElementById("toast")
   };
 
   const state = {
@@ -99,6 +100,95 @@
     if (n < 1024) return n + " B";
     if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
     return (n / 1048576).toFixed(2) + " MB";
+  }
+
+  let toastTimer = null;
+  function showToast(msg, kind) {
+    if (!el.toast) return;
+    el.toast.textContent = msg;
+    el.toast.className = "toast show " + (kind || "ok");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {
+      el.toast.classList.remove("show");
+    }, 2200);
+  }
+
+  function selectElementText(node) {
+    if (!node) return;
+    try {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (_) {}
+  }
+
+  function execCommandCopySync(text) {
+    let ok = false;
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "readonly");
+    // 16px 字号避免 iOS Safari 自动放大，视口内透明避免 iOS 忽略屏幕外选区
+    ta.style.cssText = "position:fixed;top:0;left:0;width:2em;height:2em;padding:0;border:none;outline:none;box-shadow:none;background:transparent;opacity:0;font-size:16px;z-index:-1;";
+    document.body.appendChild(ta);
+    try {
+      ta.focus({ preventScroll: true });
+    } catch (_) {
+      ta.focus();
+    }
+    ta.select();
+    try {
+      ta.setSelectionRange(0, ta.value.length);
+    } catch (_) {}
+    try {
+      ok = document.execCommand("copy");
+    } catch (_) {
+      ok = false;
+    }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  // 兼容 iOS Safari / Android Chrome / 各类内置 WebView 的双重复制方案
+  function copyTextRobust(text, btn, okLabel, defaultLabel, fallbackSelectEl) {
+    if (text === null || text === undefined || text === "") {
+      showToast("没有可复制的内容", "warn");
+      return;
+    }
+    function onSuccess() {
+      vibrate(25);
+      showToast("✅ 已复制到剪贴板", "ok");
+      if (btn) {
+        btn.textContent = okLabel;
+        btn.classList.add("ok");
+        setTimeout(function () {
+          btn.textContent = defaultLabel;
+          btn.classList.remove("ok");
+        }, 2000);
+      }
+    }
+    function onFail() {
+      if (fallbackSelectEl) selectElementText(fallbackSelectEl);
+      showToast("当前浏览器限制自动复制，已为您选中文本，请长按复制", "warn");
+    }
+
+    // 1. 趁用户点击同步手势尚未失效，先执行一次免弹键盘 textarea 同步复制（iOS Safari / WebView 最稳）
+    const syncOk = execCommandCopySync(text);
+
+    // 2. 若支持现代 Clipboard API，再同步发起写入确保新内核也写入成功
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      navigator.clipboard.writeText(text).then(function () {
+        onSuccess();
+      }).catch(function () {
+        if (syncOk) onSuccess();
+        else onFail();
+      });
+      return;
+    }
+
+    if (syncOk) onSuccess();
+    else onFail();
   }
 
   function vibrate(pattern) {
@@ -481,13 +571,16 @@
     el.doneSpeed.textContent = kbs.toFixed(1) + " KB/s";
     el.doneSha.textContent = "SHA-256: " + sha256Hex;
 
-    // 文本预览（<= 200KB 的纯文本）
+    // 文本预览与全文复制（支持 <= 2MB 的纯文本；超过 60KB 时预览截取前 60KB 防页面卡顿，复制仍为完整全文）
     state.lastTextStr = null;
-    if (isText && rawBytes.byteLength <= 200 * 1024) {
+    if (isText && rawBytes.byteLength <= 2 * 1024 * 1024) {
       try {
         const txt = new TextDecoder("utf-8").decode(rawBytes);
         state.lastTextStr = txt;
-        el.textPreview.textContent = txt;
+        const maxPreviewChars = 60000;
+        el.textPreview.textContent = txt.length > maxPreviewChars
+          ? (txt.slice(0, maxPreviewChars) + "\n\n…（预览仅展示前 60,000 字，点击「复制文本」可复制完整全文）")
+          : txt;
         el.textPreview.classList.add("show");
         el.btnCopyText.style.display = "inline-flex";
       } catch (_) {
@@ -758,16 +851,14 @@
   });
 
   el.btnCopyMiss.addEventListener("click", function () {
-    const txt = el.missCode.textContent || "";
-    if (!txt) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(txt).then(function () {
-        el.btnCopyMiss.textContent = "已复制！去电脑网页粘贴即可";
-        setTimeout(function () {
-          el.btnCopyMiss.textContent = "一键复制块号（粘贴到发送端「定向补发块」）";
-        }, 2000);
-      }).catch(function () {});
-    }
+    const txt = (el.missCode.textContent || "").trim();
+    copyTextRobust(
+      txt,
+      el.btnCopyMiss,
+      "✓ 已复制！去电脑网页粘贴即可",
+      "一键复制块号（粘贴到发送端「定向补发块」）",
+      el.missCode
+    );
   });
 
   el.btnReset.addEventListener("click", resetTransfer);
@@ -783,12 +874,18 @@
   });
 
   el.btnCopyText.addEventListener("click", function () {
-    if (state.lastTextStr && navigator.clipboard) {
-      navigator.clipboard.writeText(state.lastTextStr).then(function () {
-        el.btnCopyText.textContent = "已复制文本";
-        setTimeout(function () { el.btnCopyText.textContent = "复制文本"; }, 1800);
-      }).catch(function () {});
-    }
+    copyTextRobust(
+      state.lastTextStr,
+      el.btnCopyText,
+      "✓ 已复制全文",
+      "复制文本",
+      el.textPreview
+    );
+  });
+
+  el.doneSha.addEventListener("click", function () {
+    const sha = (el.doneSha.textContent || "").replace(/^SHA-256:\s*/i, "").trim();
+    if (sha) copyTextRobust(sha, null, "", "", el.doneSha);
   });
 
   el.btnNextFile.addEventListener("click", function () {

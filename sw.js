@@ -1,9 +1,9 @@
-const CACHE_NAME = "qr-receiver-v1";
+const CACHE_NAME = "qr-receiver-v2";
 const PRECACHE_URLS = [
   "./",
   "./index.html",
-  "./protocol.js",
-  "./app.js",
+  "./protocol.js?v=2",
+  "./app.js?v=2",
   "./manifest.webmanifest",
   "./icon.svg",
   "./vendor/zxing_reader.js",
