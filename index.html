@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0f17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="./icon.svg">
+<title>光闸高速二维码接收端</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --card2: #1a2333;
+    --border: #263247;
+    --text: #eef3fb;
+    --muted: #8ea0bd;
+    --accent: #38bdf8;
+    --accent-bg: #0284c7;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%; width: 100%; overflow-x: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Helvetica Neue", sans-serif;
+  }
+  .wrap {
+    width: 100%; max-width: 640px; margin: 0 auto;
+    padding: max(12px, env(safe-area-inset-top)) 14px max(24px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 8px;
+  }
+  .title-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .title-box h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.2px; }
+  .pill {
+    font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35);
+    white-space: nowrap;
+  }
+  .pill.ok { background: rgba(34, 197, 94, 0.16); color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+  .pill.warn { background: rgba(245, 158, 11, 0.16); color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); }
+
+  .wx-banner {
+    display: none; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #fde68a; border-radius: 10px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5;
+  }
+  .wx-banner.show { display: block; }
+
+  .viewer {
+    position: relative; width: 100%; aspect-ratio: 4 / 3;
+    background: #05070b; border-radius: 14px; overflow: hidden;
+    border: 1px solid var(--border);
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  }
+  .viewer video {
+    width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .viewer canvas.overlay {
+    position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none;
+  }
+  .viewer-placeholder {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px;
+    padding: 20px; text-align: center; background: rgba(11, 15, 23, 0.84);
+  }
+  .viewer-placeholder.hidden { display: none; }
+  .viewer-placeholder p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .viewer-hud {
+    position: absolute; left: 10px; right: 10px; bottom: 10px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    pointer-events: none;
+  }
+  .hud-tag {
+    background: rgba(8, 12, 20, 0.76); backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.12); color: #e2e8f0;
+    font-size: 11.5px; padding: 4px 9px; border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .roi-guide {
+    position: absolute; left: 12.5%; top: 12.5%; width: 75%; height: 75%;
+    border: 1.5px dashed rgba(56, 189, 248, 0.55); border-radius: 10px;
+    pointer-events: none; display: none;
+  }
+  .roi-guide.show { display: block; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 12px; padding: 12px 14px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .btn-row {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  }
+  button, .file-btn {
+    appearance: none; border: 1px solid var(--border); background: var(--card2);
+    color: var(--text); border-radius: 10px; padding: 9px 13px;
+    font-size: 13.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    transition: transform 0.08s, background 0.12s;
+  }
+  button:active, .file-btn:active { transform: scale(0.97); }
+  button.primary { background: var(--accent-bg); border-color: var(--accent); color: #fff; flex: 1; }
+  button.danger { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+  button.ok { background: rgba(34, 197, 94, 0.2); border-color: rgba(34, 197, 94, 0.55); color: #86efac; }
+  button.active { background: rgba(56, 189, 248, 0.2); border-color: var(--accent); color: #bae6fd; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .file-btn input { display: none; }
+
+  .slider-row {
+    display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--muted);
+  }
+  .slider-row input[type="range"] { flex: 1; accent-color: var(--accent); }
+  .slider-row .val { min-width: 44px; text-align: right; color: var(--text); font-variant-numeric: tabular-nums; }
+
+  .progress-head {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 8px;
+  }
+  .file-name {
+    font-size: 14px; font-weight: 700; word-break: break-all; color: var(--text);
+  }
+  .pct {
+    font-size: 20px; font-weight: 800; color: var(--accent); font-variant-numeric: tabular-nums;
+  }
+  .bar-bg {
+    width: 100%; height: 10px; background: #0c111b; border-radius: 999px;
+    overflow: hidden; border: 1px solid var(--border);
+  }
+  .bar-fill {
+    height: 100%; width: 0%; background: linear-gradient(90deg, #0ea5e9, #22c55e);
+    transition: width 0.15s ease-out;
+  }
+  .stats-grid {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 10px;
+    font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums;
+  }
+  .stats-grid strong { color: var(--text); font-weight: 600; }
+
+  .heatmap {
+    width: 100%; height: 14px; border-radius: 4px; background: #0c111b;
+    border: 1px solid var(--border); display: block;
+  }
+
+  .miss-box {
+    display: none; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35);
+    border-radius: 10px; padding: 10px 12px; font-size: 12.5px;
+    flex-direction: column; gap: 8px;
+  }
+  .miss-box.show { display: flex; }
+  .miss-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    background: rgba(0,0,0,0.35); padding: 7px 9px; border-radius: 6px;
+    word-break: break-all; color: #fde68a; user-select: all;
+  }
+
+  .done-card {
+    display: none; border-color: rgba(34, 197, 94, 0.5);
+    background: linear-gradient(180deg, rgba(34, 197, 94, 0.12), var(--card));
+  }
+  .done-card.show { display: flex; }
+  .sha-box {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px;
+    color: #a7f3d0; background: rgba(0,0,0,0.3); padding: 7px 9px; border-radius: 8px;
+    word-break: break-all;
+  }
+  .text-preview {
+    display: none; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+    background: #0a0e16; border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+    color: #dbeafe;
+  }
+  .text-preview.show { display: block; }
+
+  .tips {
+    display: block; font-size: 12px; color: var(--muted); line-height: 1.65;
+  }
+  .tips ul { margin: 6px 0 0; padding-left: 18px; }
+  .tips li { margin-bottom: 4px; }
+  .tips code {
+    background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px; color: #cbd5e1;
+    word-break: break-all;
+  }
+  .err-msg {
+    display: none; background: rgba(239, 68, 68, 0.14); border: 1px solid rgba(239, 68, 68, 0.45);
+    color: #fecaca; border-radius: 10px; padding: 9px 12px; font-size: 12.5px; line-height: 1.5;
+  }
+  .err-msg.show { display: block; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="title-box">
+      <h1>光闸高速二维码接收端</h1>
+      <span class="pill" id="engineBadge">加载引擎中…</span>
+    </div>
+    <span class="pill ok" id="offlineBadge">100% 本地离线</span>
+  </div>
+
+  <div class="wx-banner" id="wxBanner">
+    检测到当前在内置浏览器（如微信）打开，可能会拦截文件下载。建议点击右上角菜单，选择 <strong>「在浏览器打开（Safari / Chrome）」</strong> 获得完整体验。
+  </div>
+
+  <div class="err-msg" id="errBox"></div>
+
+  <div class="viewer" id="viewer">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas class="overlay" id="overlay"></canvas>
+    <div class="roi-guide" id="roiGuide"></div>
+    <div class="viewer-placeholder" id="placeholder">
+      <div style="font-size:32px">📷</div>
+      <p>点击下方按钮开启后置摄像头，对准电脑屏幕二维码。<br>支持 V3 二进制+FEC 与 V2 协议，全部解码在手机本地完成。</p>
+    </div>
+    <div class="viewer-hud">
+      <span class="hud-tag" id="hudStatus">待机</span>
+      <span class="hud-tag" id="hudPerf">-</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="btn-row">
+      <button class="primary" id="btnCam">启动摄像头扫码</button>
+      <button id="btnSwitchCam" style="display:none" title="切换后置/前置镜头">切镜头</button>
+      <button id="btnTorch" style="display:none">补光灯</button>
+      <button id="btnRoi" title="中心 75% 区域裁切可加快手机解码">中心裁切</button>
+      <label class="file-btn" title="也可直接选取截图或照片解码">
+        选图解码
+        <input type="file" id="inpFile" accept="image/*" multiple>
+      </label>
+    </div>
+
+    <div class="slider-row" id="zoomRow" style="display:none">
+      <span>变焦防摩尔纹</span>
+      <input type="range" id="rngZoom" min="1" max="3" step="0.1" value="1">
+      <span class="val" id="valZoom">1.0×</span>
+    </div>
+  </div>
+
+  <div class="card" id="progressCard">
+    <div class="progress-head">
+      <div class="file-name" id="stFileName">等待扫描二维码…</div>
+      <div class="pct" id="stPct">0.0%</div>
+    </div>
+    <div class="bar-bg"><div class="bar-fill" id="barFill"></div></div>
+    <canvas class="heatmap" id="heatmap" width="320" height="14"></canvas>
+    <div class="stats-grid">
+      <div>协议：<strong id="stProto">-</strong></div>
+      <div>大小：<strong id="stSize">-</strong></div>
+      <div>进度：<strong id="stBlocks">-</strong></div>
+      <div>FEC 救回：<strong id="stFec">0 片</strong></div>
+      <div>有效速率：<strong id="stSpeed">-</strong></div>
+      <div>已扫包数：<strong id="stPkts">0</strong></div>
+    </div>
+
+    <div class="miss-box" id="missBox">
+      <div id="missSummary">剩余缺失块：</div>
+      <div class="miss-code" id="missCode"></div>
+      <div class="btn-row">
+        <button id="btnCopyMiss">一键复制块号（粘贴到发送端「定向补发块」）</button>
+      </div>
+    </div>
+
+    <div class="btn-row">
+      <button id="btnReset" class="danger" style="width:100%">重置当前接收任务</button>
+    </div>
+  </div>
+
+  <div class="card done-card" id="doneCard">
+    <div class="progress-head">
+      <div class="file-name" id="doneTitle">接收完成！</div>
+      <span class="pill ok">SHA-256 校验通过</span>
+    </div>
+    <div class="stats-grid">
+      <div>文件名：<strong id="doneName">-</strong></div>
+      <div>大小：<strong id="doneSize">-</strong></div>
+      <div>耗时：<strong id="doneTime">-</strong></div>
+      <div>平均速度：<strong id="doneSpeed">-</strong></div>
+    </div>
+    <div class="sha-box" id="doneSha"></div>
+    <div class="btn-row">
+      <button class="primary ok" id="btnDownload">下载保存文件</button>
+      <button id="btnShare" style="display:none">系统分享 / 存到文件</button>
+      <button id="btnCopyText" style="display:none">复制文本</button>
+    </div>
+    <pre class="text-preview" id="textPreview"></pre>
+    <button id="btnNextFile">继续接收下一个文件</button>
+  </div>
+
+  <div class="card tips">
+    <strong>手机翻拍提速小技巧：</strong>
+    <ul>
+      <li>电脑发送端先点 <code>翻拍稳健</code>（1×1 单码），文件大于 200KB 时建议加 <code>--chunk-size 1000 --preset camera</code>；</li>
+      <li>手机距离屏幕 20–35cm 并把变焦调到 <code>1.5×–2.0×</code> 可显著减少屏幕摩尔纹；</li>
+      <li>首次打开后点击浏览器菜单「添加到主屏幕」，以后断网也能离线秒开。</li>
+    </ul>
+  </div>
+</div>
+
+<script src="./vendor/zxing_reader.js"></script>
+<script src="./protocol.js"></script>
+<script src="./app.js"></script>
+</body>
+</html>

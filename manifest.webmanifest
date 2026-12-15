@@ -1,0 +1,19 @@
+{
+  "name": "光闸高速二维码接收端",
+  "short_name": "QR接收端",
+  "description": "纯离线手机摄像头高速二维码文件接收器（支持 QRT3 二进制+Cauchy FEC 与 QRT2 兼容）",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
